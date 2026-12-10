@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { GraveyardStats, TokenFate } from "./types.ts";
-import { CHAIN_LABEL } from "./types.ts";
+import { CAUSE_CODE, CHAIN_LABEL } from "./types.ts";
 
 export const AI_MODEL = "claude-haiku-5-5";
 const MAX_EULOGIES = 16;
@@ -19,7 +19,8 @@ const usd = (n: number) =>
 const days = (a: string, b: string) =>
   Math.max(0, Math.round((new Date(b).getTime() - new Date(a).getTime()) / 86_400_000));
 
-const SYSTEM = `You are the undertaker of a graveyard for dead crypto coins. You write short, sharp, funny eulogies and roasts for coins a wallet bought in 2026 that later died.
+const SYSTEM = `You are the undertaker of NULLIFIED, a graveyard for crypto coins that got nullified in 2026. You write short, sharp, funny eulogies and roasts for coins a wallet bought this year that later died.
+Every death has an HTTP-style status code (404 Coin Not Found, 410 Gone, 500 Internal Bleeding, 503 Liquidity Unavailable, 504 Gateway Timeout). Web-developer jokes about deploys, rollbacks, timeouts and status codes land well here, but don't force one into every eulogy.
 
 Rules:
 - Funny, dry and specific. Use the numbers and coin names you are given. Roast the decisions, never the person's identity.
@@ -42,7 +43,7 @@ export async function writeEulogies(
     name: t.name,
     symbol: t.symbol,
     chain: CHAIN_LABEL[t.chain],
-    cause_of_death: t.cause,
+    cause_of_death: t.cause ? `${CAUSE_CODE[t.cause].code} ${CAUSE_CODE[t.cause].label}` : null,
     bought_on: t.firstBuy.slice(0, 10),
     days_held: days(t.firstBuy, t.lastActivity),
     times_bought: t.buys,
@@ -117,11 +118,11 @@ function sanitizeMap(v: unknown): Record<string, string> {
 }
 
 const CAUSE_LINES: Record<string, string> = {
-  Vanished: "Disappeared from every exchange without leaving a note.",
-  Rugged: "The liquidity left first. Everyone else found out later.",
-  Drained: "The pool ran dry and nobody came back to refill it.",
-  "Bled out": "Not one dramatic crash, just a long, slow walk to zero.",
-  Abandoned: "Still technically alive. Nobody has visited in weeks.",
+  Vanished: "404. Searched every exchange. Not even a redirect.",
+  Rugged: "410 Gone. The liquidity left first; everyone else found out later.",
+  Drained: "503. The pool ran dry and nobody came back to refill it.",
+  "Bled out": "500 Internal Bleeding. No crash, just a long, slow walk to zero.",
+  Abandoned: "504. Still technically up. Nobody has sent a request in weeks.",
 };
 
 function templateEulogies(stats: GraveyardStats, tombstones: TokenFate[]): Eulogies {

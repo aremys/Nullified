@@ -11,6 +11,15 @@ export const CHAIN_LABEL: Record<Chain, string> = {
 
 export type Cause = "Vanished" | "Rugged" | "Drained" | "Bled out" | "Abandoned";
 
+/** Every death gets an HTTP status code. */
+export const CAUSE_CODE: Record<Cause, { code: number; label: string; help: string }> = {
+  Vanished: { code: 404, label: "Coin Not Found", help: "No market left on any exchange" },
+  Rugged: { code: 410, label: "Gone", help: "Liquidity pulled, price down 90%+" },
+  Drained: { code: 503, label: "Liquidity Unavailable", help: "Under $1K of liquidity left" },
+  Abandoned: { code: 504, label: "Gateway Timeout", help: "Down 50%+ and nobody trades it" },
+  "Bled out": { code: 500, label: "Internal Bleeding", help: "Down 90%+ from where you bought" },
+};
+
 export interface TokenPosition {
   id: string; // chain:address
   chain: Chain;
