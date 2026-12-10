@@ -1,0 +1,146 @@
+import Anthropic from "@anthropic-ai/sdk";
+import type { GraveyardStats, TokenFate } from "./types.ts";
+import { CHAIN_LABEL } from "./types.ts";
+
+export const AI_MODEL = "claude-haiku-5-5";
+const MAX_EULOGIES = 16;
+
+export interface Eulogies {
+  persona: { title: string; description: string };
+  verdict: string;
+  epitaph: string;
+  eulogies: Record<string, string>;
+  model: string | null;
+}
+
+const usd = (n: number) =>
+  "$" + (Math.abs(n) >= 1000 ? Math.round(n).toLocaleString("en-US") : n.toFixed(2));
+
+const days = (a: string, b: string) =>
+  Math.max(0, Math.round((new Date(b).getTime() - new Date(a).getTime()) / 86_400_000));
+
+const SYSTEM = `You are the undertaker of a graveyard for dead crypto coins. You write short, sharp, funny eulogies and roasts for coins a wallet bought in 2026 that later died.
+
+Rules:
+- Funny, dry and specific. Use the numbers and coin names you are given. Roast the decisions, never the person's identity.
+- Keep it PG-13. No slurs, no profanity stronger than "damn".
+- Never give financial advice, never tell anyone to buy or sell anything, never predict prices.
+- Never invent facts about a coin beyond its name, symbol and the numbers given. Puns on the name are welcome.
+- Each eulogy is 1 or 2 sentences, at most 220 characters.
+- Reply with JSON only, no markdown fences.`;
+
+export async function writeEulogies(
+  stats: GraveyardStats,
+  tombstones: TokenFate[],
+  survivors: TokenFate[],
+): Promise<Eulogies> {
+  const fallback = templateEulogies(stats, tombstones);
+  if (!process.env.ANTHROPIC_BASE_URL && !process.env.ANTHROPIC_API_KEY) return fallback;
+
+  const graves = tombstones.slice(0, MAX_EULOGIES).map((t) => ({
+    id: t.id,
+    name: t.name,
+    symbol: t.symbol,
+    chain: CHAIN_LABEL[t.chain],
+    cause_of_death: t.cause,
+    bought_on: t.firstBuy.slice(0, 10),
+    days_held: days(t.firstBuy, t.lastActivity),
+    times_bought: t.buys,
+    times_sold: t.sells,
+    spent: usd(t.spentUsd),
+    lost: usd(Math.max(0, -t.pnlUsd)),
+    down_from_entry: t.drawdown != null ? `${Math.round(t.drawdown * 100)}%` : "unknown",
+  }));
+
+  const prompt = {
+    wallet_year: {
+      coins_bought: stats.tokensBought,
+      coins_dead: stats.deadCount,
+      survival_rate: `${Math.round(stats.survivalRate * 100)}%`,
+      total_spent: usd(stats.totalSpentUsd),
+      lost_on_dead_coins: usd(stats.lostOnDeadUsd),
+      deadliest_chain: stats.deadliestChain ? CHAIN_LABEL[stats.deadliestChain.chain] : null,
+      busiest_month: stats.busiestMonth?.month ?? null,
+      causes_of_death: stats.causeBreakdown,
+      best_survivor: stats.bestSurvivor?.symbol ?? null,
+      survivors: survivors.slice(0, 5).map((s) => s.symbol),
+    },
+    graves,
+  };
+
+  const instructions = `Here is a wallet's 2026 trading year:
+${JSON.stringify(prompt)}
+
+Return JSON with exactly this shape:
+{
+  "persona": { "title": "2-4 word archetype, e.g. 'The Serial Ape'", "description": "one sentence on this trader's style" },
+  "verdict": "two sentences summing up their year in dead coins, citing at least one number",
+  "epitaph": "a one-line epitaph for the whole wallet, under 90 characters",
+  "eulogies": { "<grave id>": "eulogy", ... one entry for every grave id given }
+}`;
+
+  try {
+    const anthropic = new Anthropic();
+    const msg = await anthropic.messages.create({
+      model: AI_MODEL,
+      max_tokens: 2500,
+      system: SYSTEM,
+      messages: [{ role: "user", content: instructions }],
+    });
+    const text = msg.content
+      .map((b) => (b.type === "text" ? b.text : ""))
+      .join("")
+      .trim();
+    const json = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+    return {
+      persona: {
+        title: String(json.persona?.title || fallback.persona.title).slice(0, 60),
+        description: String(json.persona?.description || fallback.persona.description).slice(0, 240),
+      },
+      verdict: String(json.verdict || fallback.verdict).slice(0, 400),
+      epitaph: String(json.epitaph || fallback.epitaph).slice(0, 120),
+      eulogies: { ...fallback.eulogies, ...sanitizeMap(json.eulogies) },
+      model: msg.model ?? AI_MODEL,
+    };
+  } catch (err) {
+    console.error("eulogy generation failed", err);
+    return fallback;
+  }
+}
+
+function sanitizeMap(v: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (v && typeof v === "object") {
+    for (const [k, s] of Object.entries(v)) if (typeof s === "string") out[k] = s.slice(0, 260);
+  }
+  return out;
+}
+
+const CAUSE_LINES: Record<string, string> = {
+  Vanished: "Disappeared from every exchange without leaving a note.",
+  Rugged: "The liquidity left first. Everyone else found out later.",
+  Drained: "The pool ran dry and nobody came back to refill it.",
+  "Bled out": "Not one dramatic crash, just a long, slow walk to zero.",
+  Abandoned: "Still technically alive. Nobody has visited in weeks.",
+};
+
+function templateEulogies(stats: GraveyardStats, tombstones: TokenFate[]): Eulogies {
+  const eulogies: Record<string, string> = {};
+  for (const t of tombstones) eulogies[t.id] = CAUSE_LINES[t.cause ?? "Vanished"];
+  const rate = Math.round(stats.survivalRate * 100);
+  const title =
+    stats.tokensBought === 0
+      ? "The Spectator"
+      : rate >= 70
+        ? "The Careful Gardener"
+        : rate >= 40
+          ? "The Coin Flipper"
+          : "The Undertaker's Best Customer";
+  return {
+    persona: { title, description: `Bought ${stats.tokensBought} coins in 2026 and buried ${stats.deadCount} of them.` },
+    verdict: `${stats.deadCount} of ${stats.tokensBought} coins didn't make it through 2026. Survival rate: ${rate}%.`,
+    epitaph: stats.deadCount ? "Here lies a wallet that never read the chart." : "No graves here. Suspiciously clean.",
+    eulogies,
+    model: null,
+  };
+}

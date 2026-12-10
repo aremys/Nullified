@@ -1,0 +1,23 @@
+{
+  "name": "dead-coins-2026",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "latest",
+    "@netlify/database": "latest",
+    "@netlify/functions": "latest"
+  },
+  "devDependencies": {
+    "@netlify/vite-plugin": "latest",
+    "@types/node": "^26.6.12",
+    "netlify-cli": "^27.27.0",
+    "typescript": "latest",
+    "vite": "latest"
+  }
+}
