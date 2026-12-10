@@ -44,12 +44,11 @@ export default async (req: Request) => {
     return Response.json({ graveyard: cached.result, cached: true });
   }
 
-  const key = Netlify.env.get("MORALIS_API_KEY");
-  if (!key) return fail("The graveyard isn't configured yet (missing wallet data key).", 500);
+  const keys = { helius: Netlify.env.get("HELIUS_API_KEY"), moralis: Netlify.env.get("MORALIS_API_KEY") };
 
   try {
-    const { byChain, truncated } = await fetchSwaps(w.family, w.address, key);
-    const { positions, swapCount } = buildPositions(byChain);
+    const { chains, swaps, truncated } = await fetchSwaps(w.family, w.address, keys);
+    const { positions, swapCount } = buildPositions(swaps);
     const fates = await decideFates(positions);
     const stats = summarize(fates, swapCount);
     const lossOf = (f: (typeof fates)[number]) => Math.max(0, -f.pnlUsd);
@@ -62,7 +61,7 @@ export default async (req: Request) => {
     const graveyard: Graveyard = {
       address: w.address,
       family: w.family,
-      chains: byChain.map((c) => c.chain),
+      chains,
       generatedAt: new Date().toISOString(),
       stats,
       tombstones,

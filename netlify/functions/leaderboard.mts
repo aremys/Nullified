@@ -1,5 +1,6 @@
 import type { Config } from "@netlify/functions";
 import { getDatabase } from "@netlify/database";
+import { supportedFamilies } from "../../server/wallet.ts";
 
 const db = getDatabase();
 
@@ -29,7 +30,10 @@ export default async () => {
     ORDER BY graves DESC LIMIT 8`;
 
   return Response.json(
-    { totals, biggest, mostDeaths, commonGraves },
+    {
+      totals, biggest, mostDeaths, commonGraves,
+      supported: supportedFamilies({ helius: Netlify.env.get("HELIUS_API_KEY"), moralis: Netlify.env.get("MORALIS_API_KEY") }),
+    },
     { headers: { "cache-control": "public, max-age=30" } },
   );
 };

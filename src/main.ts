@@ -37,6 +37,7 @@ function sceneSpec(g: Graveyard): SceneSpec {
 /* ---------- routing ---------- */
 
 let listedPref = true;
+let evmOn = false; // learned from /api/leaderboard
 let fromForm = false; // only the person typing an address decides whether it's listed
 
 function go(address: string | null) {
@@ -84,7 +85,7 @@ function renderHome(error?: string) {
       </form>
       <div class="console-meta">
         <label class="listed"><input type="checkbox" name="listed" checked /> list my graveyard in the Hall of the Nullified</label>
-        <span class="chains">SOL · ETH · BASE · BNB · ARB</span>
+        <span class="chains">SOLANA · <span class="evm">EVM coming soon</span></span>
       </div>
       ${error ? `<p class="error" role="alert"><b>✗ Build failed</b> ${esc(error)}</p>` : ""}
       ${
@@ -108,7 +109,7 @@ function renderHome(error?: string) {
     <section class="board" id="board"><p class="muted center">counting the bodies…</p></section>
 
     <footer class="foot">
-      Swaps: Moralis · Markets: DexScreener · Eulogies: Claude via <b>Netlify AI Gateway</b> · Graves kept in <b>Netlify Database</b><br/>
+      Swaps: Helius · Markets: DexScreener · Eulogies: Claude via <b>Netlify AI Gateway</b> · Graves kept in <b>Netlify Database</b><br/>
       Built for Netlify Unwrapped 2026 · For entertainment, not financial advice.
     </footer>`;
 
@@ -118,6 +119,10 @@ function renderHome(error?: string) {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const address = (form.elements.namedItem("address") as HTMLInputElement).value.trim();
+    if (/^0x/i.test(address) && !evmOn) {
+      renderHome("EVM wallets aren't supported yet. Paste a Solana wallet for now.");
+      return;
+    }
     listedPref = app.querySelector<HTMLInputElement>('input[name="listed"]')!.checked;
     fromForm = true;
     go(address);
@@ -133,6 +138,9 @@ async function loadBoard() {
     const res = await fetch("/api/leaderboard");
     if (!res.ok) throw new Error();
     const d = await res.json();
+    evmOn = Array.isArray(d.supported) && d.supported.includes("evm");
+    const evmEl = document.querySelector(".chains .evm");
+    if (evmEl && evmOn) evmEl.textContent = "ETH · BASE · BNB · ARB";
     if (!d.totals?.wallets) {
       el.innerHTML = `<p class="muted center">The Hall of the Nullified is empty. Dig the first grave.</p>`;
       return;
