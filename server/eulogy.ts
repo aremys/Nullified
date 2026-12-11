@@ -43,7 +43,33 @@ Rules:
 - Never give financial advice, never tell anyone to buy or sell anything, never predict prices.
 - Never invent facts about a coin beyond its name, symbol and the numbers given. Puns on the name are welcome.
 - Each eulogy is 1 or 2 sentences, at most 220 characters.
-- Reply with JSON only, no markdown fences.`;
+- Always answer by calling the bury_wallet tool.`;
+
+const BURY_TOOL = {
+  name: "bury_wallet",
+  description: "Record the persona, verdict, epitaph and per-coin eulogies for this wallet's graveyard.",
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      persona: {
+        type: "object",
+        properties: { title: { type: "string" }, description: { type: "string" } },
+        required: ["title", "description"],
+      },
+      verdict: { type: "string" },
+      epitaph: { type: "string" },
+      eulogies: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { id: { type: "string" }, text: { type: "string" } },
+          required: ["id", "text"],
+        },
+      },
+    },
+    required: ["persona", "verdict", "epitaph", "eulogies"],
+  },
+};
 
 export async function writeEulogies(
   stats: GraveyardStats,
@@ -92,27 +118,28 @@ export async function writeEulogies(
   const instructions = `Here is a wallet's 2026 trading year:
 ${JSON.stringify(prompt)}
 
-Return JSON with exactly this shape:
-{
-  "persona": { "title": "2-4 word archetype, e.g. 'The Serial Ape'", "description": "one sentence on this trader's style" },
-  "verdict": "two sentences summing up their year in dead coins, citing at least one number",
-  "epitaph": "a one-line epitaph for the whole wallet, under 90 characters",
-  "eulogies": { "<grave id>": "eulogy", ... one entry for every grave id given }
-}`;
+Bury it with the bury_wallet tool: a persona (2-4 word archetype title, e.g. "The Serial Ape", plus one sentence on this trader's style), a two-sentence verdict on their year in dead coins citing at least one number, a one-line epitaph for the whole wallet under 90 characters, and one eulogy for every grave id given.`;
 
   try {
     const anthropic = new Anthropic({ apiKey, baseURL, timeout: 30_000, maxRetries: 1 });
     const msg = await anthropic.messages.create({
       model: AI_MODEL,
-      max_tokens: 2500,
+      max_tokens: 4000,
       system: SYSTEM,
+      tools: [BURY_TOOL],
+      tool_choice: { type: "tool", name: BURY_TOOL.name },
       messages: [{ role: "user", content: instructions }],
     });
-    const text = msg.content
-      .map((b) => (b.type === "text" ? b.text : ""))
-      .join("")
-      .trim();
-    const json = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+    const call = msg.content.find((b) => b.type === "tool_use");
+    if (!call || call.type !== "tool_use") throw new Error(`no tool call (stop: ${msg.stop_reason})`);
+    const json = call.input as {
+      persona?: { title?: string; description?: string };
+      verdict?: string;
+      epitaph?: string;
+      eulogies?: { id?: string; text?: string }[];
+    };
+    const map: Record<string, string> = {};
+    for (const e of Array.isArray(json.eulogies) ? json.eulogies : []) if (e?.id && e.text) map[e.id] = e.text;
     return {
       persona: {
         title: String(json.persona?.title || fallback.persona.title).slice(0, 60),
@@ -120,7 +147,7 @@ Return JSON with exactly this shape:
       },
       verdict: String(json.verdict || fallback.verdict).slice(0, 400),
       epitaph: String(json.epitaph || fallback.epitaph).slice(0, 120),
-      eulogies: { ...fallback.eulogies, ...sanitizeMap(json.eulogies) },
+      eulogies: { ...fallback.eulogies, ...sanitizeMap(map) },
       model: msg.model ?? AI_MODEL,
     };
   } catch (err) {
