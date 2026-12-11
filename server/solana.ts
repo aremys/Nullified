@@ -8,7 +8,7 @@ import type { NormalizedSwap } from "./wallet.ts";
 const HELIUS = "https://mainnet.helius-rpc.com";
 const YEAR_START_S = Math.floor(Date.parse("2026-01-01T00:00:00Z") / 1000);
 const YEAR_END_S = Math.floor(Date.parse("2027-01-01T00:00:00Z") / 1000) - 1;
-const MAX_CALLS = 9; // keeps a dig well inside the 60s function limit
+const MAX_CALLS = 10; // keeps a dig well inside the 60s function limit
 const PAGE = 100;
 
 const WSOL = "So11111111111111111111111111111111111111112";
@@ -63,14 +63,16 @@ function uiAmount(t: HeliusTokenTransfer): number {
   return 0;
 }
 
-/** Page through the wallet's 2026 swaps, newest first. */
+/**
+ * Page through the wallet's 2026 transactions, newest first. No type filter: Helius labels
+ * many memecoin buys on newer DEXes as TRANSFER/UNKNOWN, so normalize() decides what's a trade.
+ */
 async function fetchSwapTxs(address: string, key: string): Promise<{ txs: HeliusTx[]; truncated: boolean }> {
   const txs: HeliusTx[] = [];
   let before: string | null = null;
   for (let call = 0; call < MAX_CALLS; call++) {
     const url = new URL(`${HELIUS}/v0/addresses/${address}/transactions`);
     url.searchParams.set("api-key", key);
-    url.searchParams.set("type", "SWAP");
     url.searchParams.set("limit", String(PAGE));
     url.searchParams.set("sort-order", "desc");
     url.searchParams.set("gte-time", String(YEAR_START_S));

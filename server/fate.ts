@@ -24,8 +24,9 @@ interface Market {
 }
 
 /** Look up the deepest live market for every token. Missing = no market anywhere. */
-async function fetchMarkets(positions: TokenPosition[]): Promise<Map<string, Market>> {
+async function fetchMarkets(positions: TokenPosition[]): Promise<{ markets: Map<string, Market>; unknown: Set<string> }> {
   const out = new Map<string, Market>();
+  const unknown = new Set<string>(); // lookups that failed: never bury these by mistake
   const groups = new Map<Chain, TokenPosition[]>();
   for (const p of positions) {
     const g = groups.get(p.chain) ?? [];
@@ -43,12 +44,20 @@ async function fetchMarkets(positions: TokenPosition[]): Promise<Map<string, Mar
             .map((p) => p.address)
             .join(",")}`;
           let pairs: DexPair[] = [];
-          try {
-            const res = await fetch(url, { headers: { accept: "application/json" } });
-            if (res.ok) pairs = (await res.json()) as DexPair[];
-          } catch {
-            /* treat as unknown below */
+          let ok = false;
+          for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+            try {
+              const res = await fetch(url, { headers: { accept: "application/json" } });
+              if (res.ok) {
+                const body = await res.json();
+                if (Array.isArray(body)) { pairs = body; ok = true; }
+              }
+            } catch {
+              /* retry once */
+            }
+            if (!ok && attempt === 0) await new Promise((r) => setTimeout(r, 700));
           }
+          if (!ok) batch.forEach((p) => unknown.add(p.id));
           for (const pair of Array.isArray(pairs) ? pairs : []) {
             const addr = chain === "solana" ? pair.baseToken.address : pair.baseToken.address.toLowerCase();
             const id = `${chain}:${addr}`;
@@ -69,10 +78,10 @@ async function fetchMarkets(positions: TokenPosition[]): Promise<Map<string, Mar
     }
   }
   await Promise.all(jobs);
-  return out;
+  return { markets: out, unknown };
 }
 
-function judge(p: TokenPosition, m: Market | undefined): TokenFate {
+function judge(p: TokenPosition, m: Market | undefined, lookupFailed = false): TokenFate {
   const avgBuyPrice = p.qtyBought > 0 ? p.spentUsd / p.qtyBought : null;
   const currentPrice = m?.price ?? null;
   const drawdown =
@@ -80,7 +89,7 @@ function judge(p: TokenPosition, m: Market | undefined): TokenFate {
   const remaining = Math.max(0, p.qtyBought - p.qtySold);
 
   let cause: Cause | null = null;
-  if (!m) cause = "Vanished";
+  if (!m) cause = lookupFailed ? null : "Vanished";
   else if (m.liquidity < 1000) cause = drawdown != null && drawdown >= 0.9 ? "Rugged" : "Drained";
   else if (drawdown != null && drawdown >= 0.9) cause = "Bled out";
   else if (m.volume24h < 50 && drawdown != null && drawdown >= 0.5) cause = "Abandoned";
@@ -106,8 +115,8 @@ function judge(p: TokenPosition, m: Market | undefined): TokenFate {
 }
 
 export async function decideFates(positions: TokenPosition[]): Promise<TokenFate[]> {
-  const markets = await fetchMarkets(positions);
-  return positions.map((p) => judge(p, markets.get(p.id)));
+  const { markets, unknown } = await fetchMarkets(positions);
+  return positions.map((p) => judge(p, markets.get(p.id), unknown.has(p.id)));
 }
 
 export function summarize(fates: TokenFate[], swapCount: number): GraveyardStats {
