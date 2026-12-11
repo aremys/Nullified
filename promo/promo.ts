@@ -299,7 +299,7 @@ at(118, 124, (ctx, lt, d, T) => {
   text(ctx, "THE UNDERTAKER'S VERDICT", W / 2, 360, { font: TERM, size: 52, color: C.muted, align: "center", alpha: a, track: 6 });
   const tl = wrap(ctx, wallet.persona.title, 1600, `700 120px ${PX}`);
   tl.forEach((ln, j) => text(ctx, ln, W / 2, 520 + j * 130, { font: PX, size: 120, weight: 700, color: C.gold, align: "center", alpha: a * ease(lt / 0.6) }));
-  text(ctx, `“${wallet.epitaph}”`, W / 2, 520 + tl.length * 130 + 40, { font: TERM, size: 60, align: "center", alpha: a * clamp((lt - 1.2) / 0.5) });
+  wrap(ctx, wallet.persona.description, 1500, `400 52px ${TERM}`).forEach((ln, j) => text(ctx, ln, W / 2, 520 + tl.length * 130 + 30 + j * 60, { font: TERM, size: 52, align: "center", alpha: a * clamp((lt - 1.2) / 0.5) }));
 }, (f) => [{ t: f, kind: "boom" }]);
 
 // 124–136 built on Netlify: AI Gateway + Database, share card
