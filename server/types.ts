@@ -81,5 +81,6 @@ export interface Graveyard {
   verdict: string;
   epitaph: string;
   aiModel: string | null;
+  aiNote?: string;
   truncated: boolean;
 }

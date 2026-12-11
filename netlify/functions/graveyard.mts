@@ -70,6 +70,7 @@ export default async (req: Request) => {
       verdict: ai.verdict,
       epitaph: ai.epitaph,
       aiModel: ai.model,
+      aiNote: ai.note,
       truncated,
     };
 

@@ -11,6 +11,21 @@ export interface Eulogies {
   epitaph: string;
   eulogies: Record<string, string>;
   model: string | null;
+  /** Why the AI wasn't used, when it wasn't. Never contains secrets. */
+  note?: string;
+}
+
+declare const Netlify: { env: { get(name: string): string | undefined } } | undefined;
+
+/** Gateway credentials are injected at runtime; read them from either place a function sees env. */
+function gatewayEnv(name: string): string | undefined {
+  try {
+    const v = typeof Netlify !== "undefined" ? Netlify.env.get(name) : undefined;
+    if (v) return v;
+  } catch {
+    /* not on Netlify */
+  }
+  return process.env[name] || undefined;
 }
 
 const usd = (n: number) =>
@@ -36,7 +51,12 @@ export async function writeEulogies(
   survivors: TokenFate[],
 ): Promise<Eulogies> {
   const fallback = templateEulogies(stats, tombstones);
-  if (!process.env.ANTHROPIC_BASE_URL && !process.env.ANTHROPIC_API_KEY) return fallback;
+  const apiKey = gatewayEnv("ANTHROPIC_API_KEY") ?? gatewayEnv("NETLIFY_AI_GATEWAY_KEY");
+  const baseURL = gatewayEnv("ANTHROPIC_BASE_URL") ?? gatewayEnv("NETLIFY_AI_GATEWAY_URL");
+  if (!apiKey) {
+    console.warn("eulogies: no AI Gateway credentials in this function");
+    return { ...fallback, note: "no-gateway-credentials" };
+  }
 
   const graves = tombstones.slice(0, MAX_EULOGIES).map((t) => ({
     id: t.id,
@@ -81,7 +101,7 @@ Return JSON with exactly this shape:
 }`;
 
   try {
-    const anthropic = new Anthropic();
+    const anthropic = new Anthropic({ apiKey, baseURL, timeout: 30_000, maxRetries: 1 });
     const msg = await anthropic.messages.create({
       model: AI_MODEL,
       max_tokens: 2500,
@@ -105,7 +125,8 @@ Return JSON with exactly this shape:
     };
   } catch (err) {
     console.error("eulogy generation failed", err);
-    return fallback;
+    const e = err as { status?: number; name?: string };
+    return { ...fallback, note: `ai-error ${e.status ?? ""} ${e.name ?? "Error"}`.trim() };
   }
 }
 
