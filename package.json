@@ -16,6 +16,7 @@
   "devDependencies": {
     "@netlify/vite-plugin": "latest",
     "@types/node": "^26.6.12",
+    "mp4-muxer": "^5.2.2",
     "netlify-cli": "^27.27.0",
     "typescript": "latest",
     "vite": "latest"
